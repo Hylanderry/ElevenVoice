@@ -30,7 +30,7 @@ logger = logging.getLogger("elevenvoice.chunked_tts")
 DEFAULT_MAX_CHUNK_CHARS = 800
 
 # Default crossfade between chunks. 0 = hard cut.
-DEFAULT_CROSSFADE_MS = 50
+DEFAULT_CROSSFADE_MS = 80
 
 # Common abbreviations that should NOT be treated as sentence endings.
 # Lowercase for case-insensitive matching.
@@ -94,8 +94,8 @@ def _effective_max_chars(text: str, max_chars: int) -> int:
     return max_chars
 
 
-DEFAULT_TRIM_THRESHOLD_DB = -40.0
-DEFAULT_TRIM_KEEP_MS = 40
+DEFAULT_TRIM_THRESHOLD_DB = -50.0
+DEFAULT_TRIM_KEEP_MS = 60
 
 _PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t\r]*\n(?:[ \t\r]*\n)*")
 
@@ -505,6 +505,25 @@ def concatenate_audio_chunks(chunks: list, sample_rate: int,
 
     crossfade_samples = int(sample_rate * crossfade_ms / 1000)
 
+    # Insert configurable silence gaps at sentence boundaries so the model's
+    # natural prosody isn't truncated by edge trimming. Commas get a short
+    # breath (120 ms), periods/paragraphs a longer pause (250 ms). This makes
+    # narrations respect punctuation instead of rushing through sentences.
+    _COMMA_GAP_MS = 120
+    _SENTENCE_GAP_MS = 250
+    if texts and len(texts) == len(chunks):
+        import torch as _torch
+        for i in range(len(chunks) - 1):
+            t = (texts[i] or "").rstrip()
+            if t.endswith((",", ";", ":")):
+                gap = _torch.zeros(int(sample_rate * _COMMA_GAP_MS / 1000),
+                                   dtype=chunks[i].dtype, device=chunks[i].device)
+                chunks[i] = _torch.cat([chunks[i], gap])
+            elif t.endswith((".", "!", "?", "۔", "।", "॥")) or not t:
+                gap = _torch.zeros(int(sample_rate * _SENTENCE_GAP_MS / 1000),
+                                   dtype=chunks[i].dtype, device=chunks[i].device)
+                chunks[i] = _torch.cat([chunks[i], gap])
+
     # Plan from lengths alone: how much each chunk overlaps what is already
     # joined, and where it starts in the output.
     overlaps = []
@@ -523,8 +542,13 @@ def concatenate_audio_chunks(chunks: list, sample_rate: int,
     for chunk, ov, start in zip(chunks[1:], overlaps, starts):
         chunk = chunk.to(device=out.device, dtype=out.dtype)
         if ov > 0:
-            fade_out = torch.linspace(1, 0, ov, device=out.device, dtype=out.dtype)
-            fade_in = torch.linspace(0, 1, ov, device=out.device, dtype=out.dtype)
+            # Equal-power (sine/cosine) crossfade avoids the amplitude dip at the
+            # midpoint of a linear fade and masks phase/pitch discontinuities at
+            # chunk boundaries much better for speech. The prior linear ramp
+            # caused audible clicks ("pincado") on many TTS engines.
+            t = torch.linspace(0, torch.pi / 2, ov, device=out.device, dtype=out.dtype)
+            fade_out = torch.cos(t)
+            fade_in = torch.sin(t)
             out[..., start : start + ov] = (
                 out[..., start : start + ov] * fade_out + chunk[..., :ov] * fade_in
             )

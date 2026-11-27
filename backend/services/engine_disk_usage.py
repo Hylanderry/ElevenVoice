@@ -84,7 +84,7 @@ def _hf_cache_path() -> Path:
     return Path(configured) if configured else Path.home() / ".cache" / "huggingface"
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=32)
 def _catalog_model_bytes(engine_id: str) -> int | None:
     """Resolve the weight estimate from config/models.yaml, its source of truth."""
     repo_id = _MODEL_REPOS.get(engine_id)

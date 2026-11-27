@@ -235,6 +235,26 @@ function createWindow(): BrowserWindow {
     },
   });
 
+  // Content-Security-Policy for the renderer. The sandbox is off because
+  // electron-vite emits ESM preload scripts (.mjs), so CSP is the primary
+  // XSS mitigation until upstream ships a sandbox-compatible ESM loader.
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const headers = { ...details.responseHeaders };
+    headers['Content-Security-Policy'] = [csp];
+    callback({ responseHeaders: headers });
+  });
+
   win.on('enter-full-screen', () => win.webContents.send('app:fullscreen', true));
   win.on('leave-full-screen', () => win.webContents.send('app:fullscreen', false));
   win.on('ready-to-show', () => activateLiveWindow(win));

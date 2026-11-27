@@ -1403,9 +1403,14 @@ def parse_vtt_segments(vtt_path: str) -> list[dict]:
     its editor from YouTube captions instead of running Whisper. We don't
     care about positioning cues or styling — just the timed text.
     """
+    # Guard against crafted or corrupted VTT files that could be enormous.
+    # 10 MB covers any realistic subtitle track; refuse to load more.
+    _MAX_VTT_BYTES = 10 * 1024 * 1024
     try:
+        if os.path.getsize(vtt_path) > _MAX_VTT_BYTES:
+            return []
         with open(vtt_path, "r", encoding="utf-8") as f:
-            raw = f.read()
+            raw = f.read(_MAX_VTT_BYTES)
     except OSError:
         return []
 

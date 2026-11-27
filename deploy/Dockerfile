@@ -86,9 +86,10 @@ ENV PYTHONPATH=/app/backend
 # never set this, so their loopback boundary is unchanged.
 ENV ELEVENVOICE_SERVER_MODE=1
 
-# Install system dependencies (FFmpeg is critical for torchaudio/scene splitting)
+# Install system dependencies (FFmpeg is critical for torchaudio/scene splitting).
+# No compiler toolchain in production — reduces exploit surface if the backend
+# is ever compromised.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
     ffmpeg \
     libsndfile1 \
     curl \
@@ -197,6 +198,13 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=5 \
 
 # Mount points for persistent data (sqlite db, user voices, huggingface cache)
 VOLUME ["/app/elevenvoice_data"]
+
+# Run as a non-root user so an exploited backend cannot escalate inside the
+# container. The volume mount inherits ownership from the host; operators who
+# pre-create the bind-mount directory should `chown 1000:1000` it first.
+RUN useradd -r -m -u 1000 -s /bin/bash elevenvoice \
+    && chown -R elevenvoice:elevenvoice /app
+USER elevenvoice
 
 # Bind to 0.0.0.0 for external access. The entrypoint reads the manifest default
 # (or ELEVENVOICE_PORT) and forwards any explicit Uvicorn options after the image.

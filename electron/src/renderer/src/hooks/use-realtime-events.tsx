@@ -2,7 +2,7 @@ import { backendWebSocketUrl } from '@/lib/api/websocket';
 import { apiPath } from '@/lib/api/client';
 import { queryKeys } from '@/lib/query';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useBackendStatus } from './use-backend-status';
 import { isBackendReachable } from '@shared/utils/backendStage';
 
@@ -43,6 +43,11 @@ export function RealtimeEventSync() {
   // flip, which is the reconnect storm this guard exists to avoid (#2430).
   const backendReachable = isBackendReachable(backend.stage);
 
+  // Mutable ref so reconnect timers always use the latest connection params
+  // even when the effect hasn't re-run yet during exponential backoff.
+  const backendRef = useRef(backend);
+  backendRef.current = backend;
+
   useEffect(() => {
     if (!backendReachable) return;
     let active = true;
@@ -65,12 +70,13 @@ export function RealtimeEventSync() {
     const connect = async () => {
       if (!active || connecting || (socket && socket.readyState < WebSocket.CLOSING)) return;
       connecting = true;
+      const current = backendRef.current;
       try {
-        if (!(await devBackendReady(request.signal, backend.remote))) {
+        if (!(await devBackendReady(request.signal, current.remote))) {
           scheduleReconnect();
           return;
         }
-        const url = await backendWebSocketUrl('/ws/events', backend);
+        const url = await backendWebSocketUrl('/ws/events', current);
         if (!active) return;
         socket = new WebSocket(url);
         socket.onopen = () => {

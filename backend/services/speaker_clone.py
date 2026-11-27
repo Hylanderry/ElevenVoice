@@ -517,15 +517,25 @@ def _concat_slices(audio: np.ndarray, sr: int, picked: list[tuple[int, dict]]) -
         parts.append(audio[start:end])
     if not parts:
         return np.zeros(0, dtype=np.float32)
-    # A 20 ms silence pad between slices keeps the TTS reference clean and
-    # gives the phoneme aligner something to anchor on at the boundary.
-    gap = np.zeros(int(0.02 * sr), dtype=np.float32)
-    out: list[np.ndarray] = []
+    # Equal-power crossfade between reference slices instead of digital zeros.
+    # Hard silence gaps confused zero-shot TTS encoders and produced audible
+    # clicks/breath artifacts in cloned output. A 10 ms sine/cosine fade gives
+    # the phoneme aligner a smooth transition to anchor on.
+    fade_samples = max(1, int(0.01 * sr))
+    t = np.linspace(0, np.pi / 2, fade_samples, dtype=np.float32)
+    fade_out = np.cos(t)
+    fade_in = np.sin(t)
+    out_parts: list[np.ndarray] = []
     for i, part in enumerate(parts):
-        if i > 0:
-            out.append(gap)
-        out.append(part.astype(np.float32, copy=False))
-    return np.concatenate(out)
+        p = part.astype(np.float32, copy=False)
+        if i > 0 and out_parts and len(p) >= fade_samples and len(out_parts[-1]) >= fade_samples:
+            prev = out_parts[-1]
+            overlap = min(fade_samples, len(prev), len(p))
+            blended = prev[-overlap:] * fade_out[:overlap] + p[:overlap] * fade_in[:overlap]
+            out_parts[-1] = np.concatenate([prev[:-overlap], blended])
+            p = p[overlap:]
+        out_parts.append(p)
+    return np.concatenate(out_parts) if out_parts else np.zeros(0, dtype=np.float32)
 
 
 def _safe_name(speaker_id: str) -> str:

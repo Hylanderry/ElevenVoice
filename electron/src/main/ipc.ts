@@ -557,7 +557,10 @@ export function registerIpc(
     return supervisor.setRuntimeLocation(null);
   });
   ipcMain.handle(CHANNELS.backendRestart, () => supervisor.restart());
-  ipcMain.handle(CHANNELS.filesExtractScript, (_event, input: unknown) => extractWordScript(input));
+  ipcMain.handle(CHANNELS.filesExtractScript, (event, input: unknown) => {
+    assertTrustedMainFrame(event, getMainWindow());
+    return extractWordScript(input);
+  });
 
   ipcMain.handle(CHANNELS.filesAuthorizeMediaTool, async (event, raw: unknown) => {
     const owner = getMainWindow();
@@ -634,7 +637,8 @@ export function registerIpc(
     return { canceled: false, path: picked.filePath };
   });
 
-  ipcMain.handle(CHANNELS.filesRevealPath, (_event, raw: unknown) => {
+  ipcMain.handle(CHANNELS.filesRevealPath, (event, raw: unknown) => {
+    assertTrustedMainFrame(event, getMainWindow());
     const path = assertString(raw, 'path');
     if (!isAbsolute(path)) throw new Error('revealPath needs an absolute path');
     shell.showItemInFolder(path);

@@ -52,6 +52,10 @@ _TAGS: dict[str, dict] = {
     "fast": {"speed": FAST_SPEED, "spell": None, "emphasis": None},
     "emphasis": {"speed": EMPHASIS_SPEED, "spell": None, "emphasis": True},
     "spell": {"speed": None, "spell": True, "emphasis": None},
+    # [pause Nms] inserts a silence gap of N milliseconds (10–2000 ms).
+    # Parsed separately from speed/spell/emphasis tags because it produces
+    # a silence segment rather than modifying the surrounding text's delivery.
+    "pause": {"speed": None, "spell": None, "emphasis": None},
 }
 
 # One regex that matches any open/close tag for the known names. It is a plain

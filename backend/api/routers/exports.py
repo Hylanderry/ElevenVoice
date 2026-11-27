@@ -173,16 +173,21 @@ def reveal_in_folder(req: RevealRequest):
     try:
         if system == "Darwin":
             if target_path.is_file():
-                subprocess.Popen(["open", "-R", target])
+                proc = subprocess.Popen(["open", "-R", target])
             else:
-                subprocess.Popen(["open", folder])
+                proc = subprocess.Popen(["open", folder])
         elif system == "Windows":
             if target_path.is_file():
-                subprocess.Popen(["explorer", "/select,", target.replace("/", "\\")])
+                proc = subprocess.Popen(["explorer", "/select,", target.replace("/", "\\")])
             else:
-                subprocess.Popen(["explorer", folder.replace("/", "\\")])
+                proc = subprocess.Popen(["explorer", folder.replace("/", "\\")])
         else:
-            subprocess.Popen(["xdg-open", folder])
+            proc = subprocess.Popen(["xdg-open", folder])
+        # Reap the child so it doesn't linger as a zombie / held handle.
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass  # explorer/xdg-open may detach; that's fine.
         return {"success": True}
     except OSError as e:
         raise HTTPException(status_code=500, detail=str(e))

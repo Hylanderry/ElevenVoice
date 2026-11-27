@@ -36,3 +36,22 @@ electron/release/
 .DS_Store
 .vscode/
 .idea/
+
+# Secrets and credentials
+.env*
+*.pem
+*.key
+credentials*
+
+# Dev/test/docs not needed in production image
+tests/
+notebooks/
+scripts/
+fastlane/
+snap/
+packaging/
+AGENTS.md
+HELP.md
+.dagger/
+website/
+mobile/

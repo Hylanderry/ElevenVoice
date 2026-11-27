@@ -3623,7 +3623,16 @@ class GPTSoVITSBackend(TTSBackend):
                 content_type="application/json",
                 timeout=120,
             ) as resp:
-                audio_bytes = resp.read()
+                # Bound the read so a misconfigured or malicious upstream cannot
+                # exhaust memory. 200 MB covers any realistic TTS response; the
+                # prior unbounded resp.read() let an attacker OOM the backend.
+                _MAX_AUDIO_BYTES = 200 * 1024 * 1024
+                audio_bytes = resp.read(_MAX_AUDIO_BYTES)
+                if len(audio_bytes) == _MAX_AUDIO_BYTES:
+                    raise RuntimeError(
+                        f"GPT-SoVITS response exceeds {_MAX_AUDIO_BYTES} bytes; "
+                        "refusing to load into memory."
+                    )
         except Exception as e:
             raise RuntimeError(
                 f"GPT-SoVITS API call failed: {e}. "

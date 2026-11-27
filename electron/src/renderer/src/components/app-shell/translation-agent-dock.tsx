@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '@tanstack/react-store';
 import { useTranslation } from 'react-i18next';
 import { BotIcon, XIcon } from 'lucide-react';
@@ -7,7 +7,7 @@ import { cancelDub, useDubSession } from '@/features/dub/dub-session';
 import { translationActivity } from '@/features/dub/translation-activity';
 import { AgentDockFrame } from './agent-dock-frame';
 
-export function TranslationAgentDock() {
+export const TranslationAgentDock = memo(function TranslationAgentDock() {
   const { t } = useTranslation();
   const activity = useStore(translationActivity);
   const session = useDubSession();
@@ -15,7 +15,10 @@ export function TranslationAgentDock() {
   const log = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const latest = activity.runs.at(-1);
-  const running = activity.runs.some((run) => run.status === 'running');
+  const running = useMemo(
+    () => activity.runs.some((run) => run.status === 'running'),
+    [activity.runs],
+  );
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -26,7 +29,10 @@ export function TranslationAgentDock() {
   }, [activity.runs, activity.tab]);
   if (!latest) return null;
   const elapsed = Math.max(0, Math.floor(((latest.endedAt || now) - latest.startedAt) / 1000));
-  const completed = latest.rows.filter((row) => row.text && !row.error).length;
+  const completed = useMemo(
+    () => latest.rows.filter((row) => row.text && !row.error).length,
+    [latest.rows],
+  );
   const status =
     latest.status === 'running'
       ? t('dub.translating')
@@ -166,4 +172,4 @@ export function TranslationAgentDock() {
       </div>
     </AgentDockFrame>
   );
-}
+});

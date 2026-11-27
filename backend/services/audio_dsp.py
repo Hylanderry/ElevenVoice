@@ -111,7 +111,11 @@ def get_effect_chain(preset_id: str) -> list[dict]:
 #: Reverb is preset-declared only (see EFFECT_PRESETS: cinematic, warm).
 MASTERING_CHAIN = [
     {"type": "highpass", "cutoff_hz": 60},
-    {"type": "compressor", "threshold_db": -15, "ratio": 1.5, "attack_ms": 2.0, "release_ms": 100},
+    # Attack raised from 2 ms to 8 ms so natural plosive transients ('p', 'b',
+    # 't') pass through unflattened. The prior ultra-fast attack caused audible
+    # pumping artifacts and reduced speech clarity when combined with the
+    # broadcast preset's own compression stage.
+    {"type": "compressor", "threshold_db": -15, "ratio": 1.5, "attack_ms": 8.0, "release_ms": 100},
 ]
 
 
@@ -143,8 +147,11 @@ def normalize_audio(audio_tensor, target_dBFS=-2.0):
     if audio_tensor.numel() == 0:
         return audio_tensor
     max_val = torch.abs(audio_tensor).max()
-    # -50 dBFS ≈ 0.00316 linear. Anything at/below this is silence / noise floor.
-    silence_floor = 10 ** (-50.0 / 20.0)
+    # -40 dBFS ≈ 0.01 linear. Raised from -50 dBFS so degraded renders that
+    # produce low-level model artifacts at -45 dBFS are no longer amplified by
+    # ~43 dB into prominent noise. Real speech — even a whisper — peaks well
+    # above this floor, so normal output is unaffected.
+    silence_floor = 10 ** (-40.0 / 20.0)
     if max_val > silence_floor:
         target_amp = 10 ** (target_dBFS / 20.0)
         audio_tensor = audio_tensor * (target_amp / max_val)

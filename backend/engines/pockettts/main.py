@@ -135,17 +135,80 @@ def _measure_vram_mb() -> float:
 # -- model loading (lazy, on first synthesize per language) ------------------
 
 
-def _pocket_language(raw) -> str:
+#: Frequent words per language, for guessing the language of a text that came
+#: without one (OpenAI-style clients never send it). Shared words score for every
+#: language that has them, so the distinctive ones decide.
+_LANG_WORDS = {
+    "english": frozenset(
+        "the and of to is in it you that was for are with this have not but what will how much "
+        "they from has be on at by we your an as or if there been would about which their".split()
+    ),
+    "portuguese": frozenset(
+        "de que não uma para com os as é você em por mais isso mas foi também são ao das dos um "
+        "o a e do da no na seu sua quando muito já está tem ele ela nós vai quanto porque então "
+        "esse essa isto aqui só pode ser sobre até como".split()
+    ),
+    "spanish": frozenset(
+        "de que no una para con los las es el en por más eso pero fue también son al del un y lo "
+        "su cuando muy ya está tiene él ella nosotros va cuánto porque entonces usted hay este "
+        "esta esto aquí solo puede ser sobre hasta como".split()
+    ),
+    "french": frozenset(
+        "le la les des et est un une du que pour dans pas vous nous ce qui sur avec il elle au "
+        "plus mais sont être cette ne je en ou ça très comme tout fait ont à aux ces leur".split()
+    ),
+    "german": frozenset(
+        "der die das und ist nicht ein eine zu mit auf für von den dem es sie wir ich aber auch "
+        "wie was wird sind haben noch nur wenn oder im sich bei viel wurde dass du er".split()
+    ),
+    "italian": frozenset(
+        "il lo la gli le di che è e un una per con non sono del della dei in più ma anche come "
+        "questo questa si ha hanno nel nella al alla io tu lui lei noi quanto perché molto già "
+        "cosa".split()
+    ),
+}
+#: Letters that only (or mostly) one of the six languages uses.
+_LANG_MARKS = {
+    "portuguese": ("ãõ", 3),
+    "spanish": ("ñ¿¡", 3),
+    "german": ("ßäöü", 2),
+    "french": ("œùëï", 2),
+    "italian": ("òì", 1),
+}
+_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def guess_language(text: str) -> str | None:
+    """Best guess among the six PocketTTS languages, or None when unclear."""
+    lowered = (text or "").lower()
+    words = _WORD.findall(lowered)
+    if not words:
+        return None
+    scores = {lang: sum(1 for w in words if w in vocab) for lang, vocab in _LANG_WORDS.items()}
+    for lang, (marks, weight) in _LANG_MARKS.items():
+        scores[lang] += weight * min(4, sum(lowered.count(ch) for ch in marks))
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    (best, top), (_, second) = ranked[0], ranked[1]
+    if top < 2 or top == second:
+        return None
+    return best
+
+
+def _pocket_language(raw, text: str | None = None) -> str:
     """Map an OmniVoice language value to a pocket-tts model language. A specific
     but unsupported language raises rather than silently fall back to English and
-    mispronounce; empty / "auto" / "multi" / "na" default to English."""
-    if not raw:
-        return "english"
-    s = str(raw).strip().lower()
+    mispronounce. Empty / "auto" / "multi" / "na" use the language of ``text``
+    (reading Portuguese with the English model is unintelligible), and English
+    only when the text gives no clear answer."""
+    s = str(raw).strip().lower() if raw else ""
     if s in ("", "auto", "multi", "na"):
-        return "english"
+        return guess_language(text or "") or "english"
     if s in _LANG_MAP:
         return _LANG_MAP[s]
+    # Regional codes such as pt-BR or es_MX.
+    base = re.split(r"[-_]", s, maxsplit=1)[0]
+    if base in _LANG_MAP:
+        return _LANG_MAP[base]
     raise ValueError(
         f"PocketTTS does not support language {raw!r}; supported: en, fr, de, pt, it, es."
     )
@@ -272,7 +335,7 @@ def _handle_synthesize(msg: dict, stdout) -> None:
     if not text or not isinstance(text, str):
         raise ValueError("synthesize: missing or non-string 'text'")
 
-    language = _pocket_language(msg.get("language"))
+    language = _pocket_language(msg.get("language"), text)
     model = _load_model(stdout, language)
     ref_audio = msg.get("ref_audio") or None
     voice_state = _voice_state(model, language, ref_audio)
